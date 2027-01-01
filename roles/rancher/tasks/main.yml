@@ -99,6 +99,59 @@
       crds:
         enabled: true
 
+# On a fresh cluster the ingress admission webhook is registered before its
+# controller is Ready, and the Rancher install fails if it creates the Ingress then.
+- name: Find the bundled RKE2 ingress controller
+  ansible.builtin.command:
+    argv:
+      - /var/lib/rancher/rke2/bin/kubectl
+      - --kubeconfig
+      - "{{ rancher_kubeconfig }}"
+      - -n
+      - kube-system
+      - get
+      - helmcharts.helm.cattle.io
+      - --ignore-not-found
+      - -o
+      - name
+  register: rancher_ingress_charts
+  changed_when: false
+
+- name: Wait for the ingress-nginx admission webhook
+  ansible.builtin.command:
+    argv:
+      - /var/lib/rancher/rke2/bin/kubectl
+      - --kubeconfig
+      - "{{ rancher_kubeconfig }}"
+      - -n
+      - kube-system
+      - get
+      - endpoints
+      - rke2-ingress-nginx-controller-admission
+      - --ignore-not-found
+      - -o
+      - "jsonpath={.subsets[*].addresses[*].ip}"
+  register: rancher_ingress_endpoints
+  until: rancher_ingress_endpoints.rc == 0 and (rancher_ingress_endpoints.stdout | default('') | length > 0)
+  retries: 60
+  delay: 5
+  changed_when: false
+  when: "'helmchart.helm.cattle.io/rke2-ingress-nginx' in rancher_ingress_charts.stdout_lines"
+
+- name: Wait for the Traefik ingress class
+  ansible.builtin.command:
+    argv:
+      - /var/lib/rancher/rke2/bin/kubectl
+      - --kubeconfig
+      - "{{ rancher_kubeconfig }}"
+      - wait
+      - --for=create
+      - ingressclass/traefik
+      - --timeout=300s
+  register: rancher_traefik_ingress
+  changed_when: false
+  when: "'helmchart.helm.cattle.io/rke2-traefik' in rancher_ingress_charts.stdout_lines"
+
 - name: Install or upgrade Rancher {{ rancher_version }}
   kubernetes.core.helm:
     name: rancher
