@@ -1,0 +1,246 @@
+---
+# etcd snapshots and restore.
+#
+#   rke2_backup_action=snapshot  take an on-demand snapshot on every server (default)
+#   rke2_backup_action=list      list the snapshots known to the first server
+#   rke2_backup_action=restore   restore rke2_restore_snapshot with --cluster-reset
+#
+# Restore replaces the cluster state, so it only runs with
+# -e rke2_restore_confirm=true. See docs/etcd-backup-restore.md.
+
+- name: Check the requested backup action
+  hosts: rke2_servers[0]
+  gather_facts: false
+  vars:
+    rke2_backup_action: snapshot
+  tasks:
+    - name: Allow only snapshot, list or restore
+      ansible.builtin.assert:
+        that:
+          - rke2_backup_action in ["snapshot", "list", "restore"]
+        fail_msg: "rke2_backup_action must be snapshot, list or restore."
+        quiet: true
+
+- name: Take an on-demand etcd snapshot on every server
+  hosts: rke2_servers
+  gather_facts: false
+  vars:
+    rke2_backup_action: snapshot
+    rke2_snapshot_name: ""
+  tasks:
+    - name: Run only when rke2_backup_action is snapshot
+      when: rke2_backup_action == "snapshot"
+      block:
+        - name: Save an etcd snapshot
+          ansible.builtin.command: >-
+            /usr/local/bin/rke2 etcd-snapshot save
+            {{ ('--name ' + rke2_snapshot_name) if (rke2_snapshot_name | length > 0) else '' }}
+          register: rke2_snapshot_save
+          changed_when: true
+
+        - name: Show the snapshot result
+          ansible.builtin.debug:
+            var: rke2_snapshot_save.stderr_lines
+
+        - name: List etcd snapshots
+          ansible.builtin.command: /usr/local/bin/rke2 etcd-snapshot ls
+          register: rke2_snapshot_list
+          changed_when: false
+
+        - name: Show the snapshot list
+          ansible.builtin.debug:
+            var: rke2_snapshot_list.stdout_lines
+
+- name: List etcd snapshots on the first server
+  hosts: rke2_servers[0]
+  gather_facts: false
+  vars:
+    rke2_backup_action: snapshot
+  tasks:
+    - name: Run only when rke2_backup_action is list
+      when: rke2_backup_action == "list"
+      block:
+        - name: List etcd snapshots
+          ansible.builtin.command: /usr/local/bin/rke2 etcd-snapshot ls
+          register: rke2_snapshot_list
+          changed_when: false
+
+        - name: Show the snapshot list
+          ansible.builtin.debug:
+            var: rke2_snapshot_list.stdout_lines
+
+  # Restore, step 1: stop RKE2 everywhere. Agents are stopped too so nothing
+  # writes to the API while etcd is down.
+- name: Stop RKE2 on all nodes before the restore
+  hosts: rke2_cluster
+  gather_facts: false
+  vars:
+    rke2_backup_action: snapshot
+    rke2_restore_confirm: false
+    rke2_restore_snapshot: ""
+  tasks:
+    - name: Run only when rke2_backup_action is restore
+      when: rke2_backup_action == "restore"
+      block:
+        - name: Require explicit confirmation before restoring
+          ansible.builtin.assert:
+            that:
+              - rke2_restore_confirm | bool
+              - rke2_restore_snapshot | length > 0
+            fail_msg: >-
+              Restore replaces the current cluster state with the snapshot.
+              Re-run with -e rke2_restore_confirm=true and
+              -e rke2_restore_snapshot=<snapshot file name or path>.
+            success_msg: Restore confirmed.
+
+        - name: Stop rke2-server on servers
+          ansible.builtin.systemd_service:
+            name: rke2-server
+            state: stopped
+          when: inventory_hostname in groups['rke2_servers']
+
+        - name: Stop rke2-agent on agents
+          ansible.builtin.systemd_service:
+            name: rke2-agent
+            state: stopped
+          when: inventory_hostname in groups['rke2_agents']
+
+  # Restore, step 2: cluster-reset on the first server from the snapshot.
+- name: Restore the etcd snapshot on the first server
+  hosts: rke2_servers[0]
+  gather_facts: false
+  vars:
+    rke2_backup_action: snapshot
+    rke2_restore_snapshot: ""
+    rke2_restore_from_s3: false
+  tasks:
+    - name: Run only when rke2_backup_action is restore
+      when: rke2_backup_action == "restore"
+      block:
+        - name: Work out the restore path
+          ansible.builtin.set_fact:
+            # From S3, RKE2 wants only the file name. From local disk, a bare name
+            # is looked up in the snapshot directory.
+            rke2_restore_path: >-
+              {{ rke2_restore_snapshot | basename if (rke2_restore_from_s3 | bool)
+                 else (rke2_restore_snapshot if ('/' in rke2_restore_snapshot)
+                       else '/var/lib/rancher/rke2/server/db/snapshots/' + rke2_restore_snapshot) }}
+
+        - name: Check the local snapshot file exists
+          ansible.builtin.stat:
+            path: "{{ rke2_restore_path }}"
+          register: rke2_restore_file
+          when: not (rke2_restore_from_s3 | bool)
+
+        - name: Stop if the local snapshot file is missing
+          ansible.builtin.assert:
+            that:
+              - rke2_restore_file.stat.exists
+            fail_msg: "{{ rke2_restore_path }} does not exist on {{ inventory_hostname }}."
+          when: not (rke2_restore_from_s3 | bool)
+
+        - name: Remove a leftover reset-flag from an earlier restore
+          # RKE2 refuses a second --cluster-reset while this file exists. It is
+          # removed on a normal start, so it only stays behind if a restore failed.
+          ansible.builtin.file:
+            path: /var/lib/rancher/rke2/server/db/reset-flag
+            state: absent
+
+        - name: Restore the snapshot with --cluster-reset
+          ansible.builtin.command:
+            argv: "{{ rke2_restore_argv }}"
+          vars:
+            rke2_restore_argv: >-
+              {{ ['/usr/local/bin/rke2', 'server', '--cluster-reset',
+                  '--cluster-reset-restore-path=' + rke2_restore_path]
+                 + (['--etcd-s3'] if (rke2_restore_from_s3 | bool)
+                    else (['--etcd-s3=false'] if (rke2_etcd_s3 | default(false) | bool) else [])) }}
+          register: rke2_restore
+          changed_when: true
+
+        - name: Show the restore output
+          ansible.builtin.debug:
+            var: rke2_restore.stderr_lines
+
+        - name: Start rke2-server on the restored server
+          ansible.builtin.systemd_service:
+            name: rke2-server
+            state: started
+
+        - name: Wait for the Kubernetes API to report ready
+          ansible.builtin.command: >-
+            /var/lib/rancher/rke2/bin/kubectl
+            --kubeconfig /etc/rancher/rke2/rke2.yaml get --raw=/readyz
+          register: rke2_restore_ready
+          until: rke2_restore_ready.rc == 0
+          retries: 60
+          delay: 10
+          changed_when: false
+
+  # Restore, step 3: the other servers drop their old etcd data and rejoin.
+- name: Rejoin the other servers to the restored cluster
+  hosts: rke2_servers[1:]
+  gather_facts: true
+  serial: 1
+  vars:
+    rke2_backup_action: snapshot
+  tasks:
+    - name: Run only when rke2_backup_action is restore
+      when: rke2_backup_action == "restore"
+      block:
+        - name: Move the old etcd data directory aside
+          ansible.builtin.command: >-
+            mv /var/lib/rancher/rke2/server/db
+            /var/lib/rancher/rke2/server/db-before-restore-{{ ansible_date_time.iso8601_basic_short }}
+          args:
+            removes: /var/lib/rancher/rke2/server/db
+          when: rke2_backup_action == "restore"
+
+        - name: Start rke2-server
+          ansible.builtin.systemd_service:
+            name: rke2-server
+            state: started
+
+        - name: Wait for the Kubernetes API to report ready
+          ansible.builtin.command: >-
+            /var/lib/rancher/rke2/bin/kubectl
+            --kubeconfig /etc/rancher/rke2/rke2.yaml get --raw=/readyz
+          register: rke2_rejoin_ready
+          until: rke2_rejoin_ready.rc == 0
+          retries: 60
+          delay: 10
+          changed_when: false
+
+- name: Start RKE2 agents again
+  hosts: rke2_agents
+  gather_facts: false
+  vars:
+    rke2_backup_action: snapshot
+  tasks:
+    - name: Run only when rke2_backup_action is restore
+      when: rke2_backup_action == "restore"
+      block:
+        - name: Start rke2-agent
+          ansible.builtin.systemd_service:
+            name: rke2-agent
+            state: started
+
+- name: Show the nodes after the restore
+  hosts: rke2_servers[0]
+  gather_facts: false
+  vars:
+    rke2_backup_action: snapshot
+  tasks:
+    - name: Run only when rke2_backup_action is restore
+      when: rke2_backup_action == "restore"
+      block:
+        - name: List nodes
+          ansible.builtin.command: >-
+            /var/lib/rancher/rke2/bin/kubectl
+            --kubeconfig /etc/rancher/rke2/rke2.yaml get nodes
+          register: rke2_restore_nodes
+          changed_when: false
+
+        - name: Show nodes
+          ansible.builtin.debug:
+            var: rke2_restore_nodes.stdout_lines

@@ -38,6 +38,6 @@ jobs:
 
       - name: Syntax check playbooks
         run: |
-          for playbook in site.yml upgrade.yml reset.yml; do
+          for playbook in site.yml upgrade.yml reset.yml backup-restore.yml; do
             ansible-playbook -i inventories/example/hosts.yml "$playbook" --syntax-check
           done
