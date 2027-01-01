@@ -136,12 +136,13 @@ Runs the RKE2 uninstall script on every node. This deletes the cluster.
 - The firewall tasks only open ports when firewalld or ufw is already active. They don't turn a firewall on.
 - RKE2 is installed with the script from `get.rke2.io`, unless `rke2_airgap_enabled` is set.
 - `node_labels` and `node_taints` are applied when a node registers. Changing them later doesn't relabel a node that already joined.
+- On Ubuntu 26.04 runners, AppArmor blocks signals between containers and the RKE2 ingress-nginx controller never becomes Ready (`kill(...) failed (13: Permission denied)`). That's why the e2e test uses Ubuntu 24.04.
 - `/etc/rancher/rke2/config.yaml` is written with mode `0600`, and tasks that touch the token or bootstrap password use `no_log`.
 - `ci.yml` runs `yamllint`, `ansible-lint` and `--syntax-check` on every push; `e2e.yml` installs a real single-node RKE2 cluster on the runner (see below).
 
 ## How this is tested
 
-The [`e2e`](https://github.com/yateeshhemanth/rke2-rancher-ansible/actions/workflows/e2e.yml) workflow runs on pushes to `main`, weekly on Mondays, and on manual dispatch. It runs `site.yml` directly against the `ubuntu-latest` runner using the single-server inventory in `ci/hosts.yml`, then:
+The [`e2e`](https://github.com/yateeshhemanth/rke2-rancher-ansible/actions/workflows/e2e.yml) workflow runs on pushes to `main`, weekly on Mondays, and on manual dispatch. It runs `site.yml` directly against an `ubuntu-24.04` runner using the single-server inventory in `ci/hosts.yml`, then:
 
 - waits for the node to report `Ready` and for core `kube-system` workloads (`rke2-coredns`, `rke2-canal`) to be running
 - takes a manual etcd snapshot with `rke2 etcd-snapshot save --name e2e-manual` and checks it shows up in `rke2 etcd-snapshot ls` and on disk
