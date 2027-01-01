@@ -44,31 +44,65 @@
         group: root
         mode: "0755"
 
+# kubernetes.core.helm reads the kubeconfig on the controller side before
+# become applies, so with a root-only rke2.yaml it fails with permission
+# denied. Plain helm commands run under become instead.
 - name: Add the Longhorn chart repository
-  kubernetes.core.helm_repository:
-    name: longhorn
-    repo_url: "{{ longhorn_chart_repo }}"
-    binary_path: "{{ rancher_helm_install_dir | default('/usr/local/bin') }}/helm"
+  ansible.builtin.command: >-
+    {{ rancher_helm_install_dir | default('/usr/local/bin') }}/helm repo add
+    longhorn {{ longhorn_chart_repo }}
+  register: longhorn_repo_add
+  changed_when: "'has been added' in longhorn_repo_add.stdout"
+  failed_when:
+    - longhorn_repo_add.rc != 0
+    - "'already exists' not in longhorn_repo_add.stderr"
 
-- name: Install or upgrade Longhorn {{ longhorn_version }}
-  kubernetes.core.helm:
-    name: longhorn
-    chart_ref: longhorn/longhorn
-    chart_version: "{{ longhorn_version }}"
-    release_namespace: "{{ longhorn_namespace }}"
-    create_namespace: true
-    kubeconfig: "{{ longhorn_kubeconfig }}"
-    binary_path: "{{ rancher_helm_install_dir | default('/usr/local/bin') }}/helm"
-    wait: true
-    wait_timeout: "{{ longhorn_wait_timeout }}"
-    values: >-
+- name: Update the Longhorn chart repository
+  ansible.builtin.command: "{{ rancher_helm_install_dir | default('/usr/local/bin') }}/helm repo update longhorn"
+  changed_when: false
+
+- name: Check the installed Longhorn release
+  ansible.builtin.command: >-
+    {{ rancher_helm_install_dir | default('/usr/local/bin') }}/helm list
+    --kubeconfig {{ longhorn_kubeconfig }}
+    --namespace {{ longhorn_namespace }} --filter '^longhorn$' --output json
+  register: longhorn_release
+  changed_when: false
+
+- name: Work out whether Longhorn needs to be installed or upgraded
+  ansible.builtin.set_fact:
+    longhorn_installed_chart: >-
+      {{ ((longhorn_release.stdout | from_json | first).chart)
+         if (longhorn_release.stdout | from_json | length > 0) else '' }}
+
+- name: Write the Longhorn Helm values
+  ansible.builtin.copy:
+    dest: /etc/rancher/rke2/longhorn-values.yaml
+    content: >-
       {{
         {
           'persistence': {
             'defaultClass': longhorn_default_storage_class | bool
           }
-        } | combine(longhorn_extra_values, recursive=true)
+        } | combine(longhorn_extra_values, recursive=true) | to_nice_yaml(indent=2)
       }}
+    owner: root
+    group: root
+    mode: "0644"
+  register: longhorn_values_file
+
+- name: Install or upgrade Longhorn {{ longhorn_version }}
+  ansible.builtin.command: >-
+    {{ rancher_helm_install_dir | default('/usr/local/bin') }}/helm upgrade --install longhorn
+    longhorn/longhorn --version {{ longhorn_version }}
+    --kubeconfig {{ longhorn_kubeconfig }}
+    --namespace {{ longhorn_namespace }} --create-namespace
+    --values /etc/rancher/rke2/longhorn-values.yaml
+    --wait --timeout {{ longhorn_wait_timeout }}
+  when: >-
+    longhorn_installed_chart != 'longhorn-' + (longhorn_version | string)
+    or longhorn_values_file.changed
+  changed_when: true
 
 - name: Show the Longhorn pods
   ansible.builtin.command: >-
