@@ -130,7 +130,12 @@ jobs:
           done
           $KUBECTL -n cattle-system rollout status deployment/rancher --timeout=300s
           $KUBECTL -n cert-manager wait --for=condition=Ready pod --all --timeout=300s
-          $KUBECTL -n cattle-system wait --for=condition=Ready pod --all --timeout=300s
+          rancher_pods=$($KUBECTL -n cattle-system get pods -l app=rancher -o name)
+          test -n "$rancher_pods"
+          $KUBECTL -n cattle-system wait --for=condition=Ready pod -l app=rancher --timeout=300s
+          # Rancher also runs one-off Helm jobs in cattle-system. Completed job pods
+          # never report Ready, so check the long-running deployments instead.
+          $KUBECTL -n cattle-system wait --for=condition=Available deployment --all --timeout=300s
           $KUBECTL -n cert-manager get pods
           $KUBECTL -n cattle-system get pods
           sudo /usr/local/bin/helm --kubeconfig /etc/rancher/rke2/rke2.yaml list -A
