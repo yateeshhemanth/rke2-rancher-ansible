@@ -1,0 +1,25 @@
+---
+- name: Install the iSCSI initiator and NFS client packages
+  ansible.builtin.package:
+    name: "{{ longhorn_packages[ansible_os_family] }}"
+    state: present
+  when: ansible_os_family in longhorn_packages
+
+- name: Load the iscsi_tcp kernel module
+  community.general.modprobe:
+    name: "{{ longhorn_iscsi_module }}"
+    state: present
+
+- name: Persist the iscsi_tcp kernel module
+  ansible.builtin.copy:
+    dest: /etc/modules-load.d/longhorn-iscsi.conf
+    content: "{{ longhorn_iscsi_module }}\n"
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Enable and start {{ longhorn_iscsi_service }}
+  ansible.builtin.systemd_service:
+    name: "{{ longhorn_iscsi_service }}"
+    enabled: true
+    state: started

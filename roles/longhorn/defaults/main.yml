@@ -1,0 +1,34 @@
+---
+longhorn_enabled: false
+longhorn_version: "1.13.1"
+longhorn_chart_repo: "https://charts.longhorn.io"
+longhorn_namespace: longhorn-system
+longhorn_kubeconfig: /etc/rancher/rke2/rke2.yaml
+longhorn_wait_timeout: 10m
+
+# Extra Helm values for the Longhorn chart, for example
+# defaultSettings.defaultReplicaCount.
+longhorn_extra_values: {}
+
+# Make Longhorn the default StorageClass. Off by default so it doesn't
+# replace local-path, which RKE2 installs.
+longhorn_default_storage_class: false
+
+# Host packages Longhorn needs on every node: open-iscsi and an NFSv4 client.
+longhorn_packages:
+  Debian:
+    - open-iscsi
+    - nfs-common
+  RedHat:
+    - iscsi-initiator-utils
+    - nfs-utils
+  Suse:
+    - open-iscsi
+    - nfs-client
+
+# iscsid is a separate service on Debian/Ubuntu; on RHEL and SUSE the socket
+# starts it on demand, but enabling the service works there too.
+longhorn_iscsi_service: iscsid
+
+# Load iscsi_tcp at boot.
+longhorn_iscsi_module: iscsi_tcp

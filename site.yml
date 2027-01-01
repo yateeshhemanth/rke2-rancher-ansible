@@ -38,3 +38,20 @@
   roles:
     - role: rancher
       when: (rancher_enabled | default(true)) | bool
+
+- name: Install the Longhorn node prerequisites
+  hosts: rke2_cluster
+  gather_facts: true
+  tasks:
+    - name: Install iSCSI and NFS client packages and start iscsid
+      ansible.builtin.include_role:
+        name: longhorn
+        tasks_from: prerequisites.yml
+      when: (longhorn_enabled | default(false)) | bool
+
+- name: Install Longhorn
+  hosts: rke2_servers[0]
+  gather_facts: true
+  roles:
+    - role: longhorn
+      when: (longhorn_enabled | default(false)) | bool

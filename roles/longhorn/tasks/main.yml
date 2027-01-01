@@ -1,0 +1,82 @@
+---
+- name: Map the CPU architecture to Helm release names
+  ansible.builtin.set_fact:
+    longhorn_helm_arch: "{{ {'x86_64': 'amd64', 'aarch64': 'arm64'}.get(ansible_architecture, 'amd64') }}"
+
+- name: Check the installed Helm version
+  ansible.builtin.command: "{{ rancher_helm_install_dir | default('/usr/local/bin') }}/helm version --short"
+  register: longhorn_helm_installed
+  changed_when: false
+  failed_when: false
+
+- name: Install Helm {{ helm_version | default('v3.19.4') }}
+  when: (helm_version | default('v3.19.4')) not in (longhorn_helm_installed.stdout | default(''))
+  block:
+    - name: Download the Helm archive
+      ansible.builtin.get_url:
+        url: "https://get.helm.sh/helm-{{ helm_version | default('v3.19.4') }}-linux-{{ longhorn_helm_arch }}.tar.gz"
+        dest: "/tmp/helm-{{ helm_version | default('v3.19.4') }}-linux-{{ longhorn_helm_arch }}.tar.gz"
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Create the Helm extraction directory
+      ansible.builtin.file:
+        path: "/tmp/helm-extract-{{ helm_version | default('v3.19.4') }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Extract Helm
+      ansible.builtin.unarchive:
+        src: "/tmp/helm-{{ helm_version | default('v3.19.4') }}-linux-{{ longhorn_helm_arch }}.tar.gz"
+        dest: "/tmp/helm-extract-{{ helm_version | default('v3.19.4') }}"
+        remote_src: true
+        creates: "/tmp/helm-extract-{{ helm_version | default('v3.19.4') }}/linux-{{ longhorn_helm_arch }}/helm"
+
+    - name: Install the Helm binary
+      ansible.builtin.copy:
+        src: "/tmp/helm-extract-{{ helm_version | default('v3.19.4') }}/linux-{{ longhorn_helm_arch }}/helm"
+        dest: "{{ rancher_helm_install_dir | default('/usr/local/bin') }}/helm"
+        remote_src: true
+        owner: root
+        group: root
+        mode: "0755"
+
+- name: Add the Longhorn chart repository
+  kubernetes.core.helm_repository:
+    name: longhorn
+    repo_url: "{{ longhorn_chart_repo }}"
+    binary_path: "{{ rancher_helm_install_dir | default('/usr/local/bin') }}/helm"
+
+- name: Install or upgrade Longhorn {{ longhorn_version }}
+  kubernetes.core.helm:
+    name: longhorn
+    chart_ref: longhorn/longhorn
+    chart_version: "{{ longhorn_version }}"
+    release_namespace: "{{ longhorn_namespace }}"
+    create_namespace: true
+    kubeconfig: "{{ longhorn_kubeconfig }}"
+    binary_path: "{{ rancher_helm_install_dir | default('/usr/local/bin') }}/helm"
+    wait: true
+    wait_timeout: "{{ longhorn_wait_timeout }}"
+    values: >-
+      {{
+        {
+          'persistence': {
+            'defaultClass': longhorn_default_storage_class | bool
+          }
+        } | combine(longhorn_extra_values, recursive=true)
+      }}
+
+- name: Show the Longhorn pods
+  ansible.builtin.command: >-
+    /var/lib/rancher/rke2/bin/kubectl --kubeconfig {{ longhorn_kubeconfig }}
+    -n {{ longhorn_namespace }} get pods
+  register: longhorn_pods
+  changed_when: false
+
+- name: Show Longhorn pods
+  ansible.builtin.debug:
+    var: longhorn_pods.stdout_lines
