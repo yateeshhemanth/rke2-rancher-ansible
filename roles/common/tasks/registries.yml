@@ -26,7 +26,7 @@
   when: not common_registries_configured
 
 - name: Check whether RKE2 is already running
-  ansible.builtin.systemd_service_facts:
+  ansible.builtin.service_facts:
   when: common_registries_file.changed or common_registries_removed.changed
 
 - name: Restart RKE2 so it reloads registries.yaml
