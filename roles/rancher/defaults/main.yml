@@ -1,0 +1,9 @@
+---
+rancher_hostname: rancher.example.com
+rancher_replicas: 3
+rancher_chart_repo: "https://releases.rancher.com/server-charts/stable"
+rancher_extra_values: {}
+rancher_cert_manager_chart_repo: "https://charts.jetstack.io"
+rancher_helm_install_dir: /usr/local/bin
+rancher_kubeconfig: /etc/rancher/rke2/rke2.yaml
+rancher_wait_timeout: 10m

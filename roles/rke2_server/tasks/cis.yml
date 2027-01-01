@@ -1,0 +1,16 @@
+---
+- name: Ensure the etcd group exists
+  ansible.builtin.group:
+    name: etcd
+    system: true
+    state: present
+
+- name: Ensure the etcd user exists
+  ansible.builtin.user:
+    name: etcd
+    comment: etcd user
+    group: etcd
+    shell: /sbin/nologin
+    system: true
+    create_home: false
+    state: present

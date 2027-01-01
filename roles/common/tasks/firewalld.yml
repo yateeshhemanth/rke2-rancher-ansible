@@ -1,0 +1,31 @@
+---
+- name: Collect service facts
+  ansible.builtin.service_facts:
+
+- name: Open RKE2 ports in firewalld
+  when: ansible_facts.services['firewalld.service'].state | default('unknown') == 'running'
+  block:
+    - name: Open node ports in firewalld
+      ansible.posix.firewalld:
+        port: "{{ item }}/tcp"
+        permanent: true
+        immediate: true
+        state: enabled
+      loop: "{{ common_firewall_tcp_ports }}"
+
+    - name: Open UDP ports in firewalld
+      ansible.posix.firewalld:
+        port: "{{ item }}/udp"
+        permanent: true
+        immediate: true
+        state: enabled
+      loop: "{{ common_firewall_udp_ports }}"
+
+    - name: Open etcd ports on server nodes in firewalld
+      ansible.posix.firewalld:
+        port: "{{ item }}/tcp"
+        permanent: true
+        immediate: true
+        state: enabled
+      loop: "{{ common_firewall_server_tcp_ports }}"
+      when: inventory_hostname in groups['rke2_servers']

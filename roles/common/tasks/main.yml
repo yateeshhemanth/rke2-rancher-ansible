@@ -1,0 +1,56 @@
+---
+- name: Check that the operating system is supported
+  ansible.builtin.assert:
+    that:
+      - ansible_os_family in ["RedHat", "Debian", "Suse"]
+    fail_msg: "Unsupported OS family {{ ansible_os_family }}. Supported: RedHat, Debian, Suse."
+    quiet: true
+
+- name: Disable swap now
+  ansible.builtin.command: swapoff -a
+  when:
+    - common_disable_swap | bool
+    - ansible_swaptotal_mb > 0
+  changed_when: true
+
+- name: Disable swap entries in fstab
+  ansible.builtin.replace:
+    path: /etc/fstab
+    regexp: '^([^#].*?\s+swap\s+.*)$'
+    replace: '# \1'
+  when: common_disable_swap | bool
+
+- name: Load required kernel modules
+  community.general.modprobe:
+    name: "{{ item }}"
+    state: present
+  loop: "{{ common_kernel_modules }}"
+
+- name: Persist required kernel modules
+  ansible.builtin.copy:
+    dest: /etc/modules-load.d/rke2.conf
+    content: "{{ common_kernel_modules | join('\n') }}\n"
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Apply baseline sysctl settings
+  ansible.posix.sysctl:
+    name: "{{ item.key }}"
+    value: "{{ item.value }}"
+    sysctl_file: /etc/sysctl.d/90-rke2-common.conf
+    state: present
+    reload: true
+  loop: "{{ common_sysctl | dict2items }}"
+
+- name: Configure firewalld on Red Hat family hosts
+  ansible.builtin.include_tasks: firewalld.yml
+  when:
+    - common_manage_firewall | bool
+    - ansible_os_family == "RedHat"
+
+- name: Configure ufw on Debian family hosts
+  ansible.builtin.include_tasks: ufw.yml
+  when:
+    - common_manage_firewall | bool
+    - ansible_os_family == "Debian"

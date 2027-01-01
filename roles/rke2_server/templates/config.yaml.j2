@@ -1,0 +1,18 @@
+# Managed by Ansible (role rke2_server). Manual edits will be overwritten.
+token: "{{ rke2_token }}"
+{% if not (rke2_server_init | bool) %}
+server: "https://{{ rke2_server_registration_address }}:9345"
+{% endif %}
+cni: "{{ rke2_cni | default('canal') }}"
+{% if (rke2_cis_profile | default(false)) | bool %}
+profile: "cis"
+{% endif %}
+tls-san:
+  - "{{ rke2_server_registration_address }}"
+{% for server in groups['rke2_servers'] %}
+  - "{{ hostvars[server].ansible_host | default(server) }}"
+  - "{{ server }}"
+{% endfor %}
+{% for san in rke2_tls_san | default([]) %}
+  - "{{ san }}"
+{% endfor %}

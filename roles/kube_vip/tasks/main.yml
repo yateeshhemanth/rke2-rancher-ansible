@@ -1,0 +1,23 @@
+---
+- name: Validate kube-vip settings
+  ansible.builtin.assert:
+    that:
+      - (rke2_api_vip | default('')) | length > 0
+    fail_msg: "kube_vip_enabled is true, so rke2_api_vip must be set to the virtual IP."
+    quiet: true
+
+- name: Create the RKE2 static pod manifest directory
+  ansible.builtin.file:
+    path: "{{ kube_vip_manifest_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Install the kube-vip static pod manifest
+  ansible.builtin.template:
+    src: kube-vip.yaml.j2
+    dest: "{{ kube_vip_manifest_dir }}/kube-vip.yaml"
+    owner: root
+    group: root
+    mode: "0644"

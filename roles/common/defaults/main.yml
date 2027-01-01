@@ -1,0 +1,32 @@
+---
+common_disable_swap: true
+
+# Kernel modules required by Kubernetes networking.
+common_kernel_modules:
+  - overlay
+  - br_netfilter
+
+# Baseline sysctls for container networking. The CIS profile adds its own file.
+common_sysctl:
+  net.ipv4.ip_forward: "1"
+  net.bridge.bridge-nf-call-iptables: "1"
+  net.bridge.bridge-nf-call-ip6tables: "1"
+
+# Open the RKE2 ports when firewalld or ufw is active. Set to false to leave
+# the host firewall untouched.
+common_manage_firewall: true
+
+# Ports opened on every node: API, supervisor, kubelet, VXLAN, WireGuard, Typha.
+common_firewall_tcp_ports:
+  - "6443"
+  - "9345"
+  - "10250"
+common_firewall_udp_ports:
+  - "8472"
+  - "51820"
+  - "51821"
+
+# Additional ports opened only on server nodes: etcd peer and client.
+common_firewall_server_tcp_ports:
+  - "2379"
+  - "2380"

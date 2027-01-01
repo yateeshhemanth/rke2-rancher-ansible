@@ -1,0 +1,39 @@
+---
+# Cluster-wide settings for the example inventory.
+
+# Pinned versions. Change these deliberately and test upgrades in a lab first.
+rke2_version: "v1.35.12+rke2r1"
+rancher_version: "2.15.5"
+cert_manager_version: "v1.22.0"
+helm_version: "v3.19.4"
+kube_vip_version: "v1.3.3"
+
+# RKE2
+rke2_channel: stable
+rke2_cni: canal
+# Set to true to start RKE2 with "profile: cis" (creates the etcd user and
+# applies the CIS sysctl file shipped by RKE2).
+rke2_cis_profile: false
+rke2_tls_san: []
+
+# Registration endpoint for joining servers and agents.
+# Leave rke2_api_vip empty to register against the first server directly.
+# Set it to the VIP served by kube-vip or by your external load balancer.
+rke2_api_vip: ""
+kube_vip_enabled: false
+kube_vip_interface: ""
+
+# Host preparation
+common_disable_swap: true
+common_manage_firewall: true
+
+# Rancher
+rancher_hostname: rancher.example.com
+rancher_replicas: 3
+rancher_chart_repo: "https://releases.rancher.com/server-charts/stable"
+# Extra Helm values for the Rancher chart, for example ingress TLS options.
+rancher_extra_values: {}
+
+# Secrets are read from vault.yml (ansible-vault encrypted). See vault.yml.example.
+rke2_token: "{{ vault_rke2_token }}"
+rancher_bootstrap_password: "{{ vault_rancher_bootstrap_password }}"

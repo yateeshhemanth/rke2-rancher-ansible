@@ -1,0 +1,4 @@
+---
+rke2_server_init: false
+rke2_server_ready_retries: 60
+rke2_server_ready_delay: 10

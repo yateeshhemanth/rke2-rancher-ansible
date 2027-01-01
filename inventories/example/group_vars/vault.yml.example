@@ -1,0 +1,7 @@
+---
+# Copy this file to vault.yml, replace the placeholders, then encrypt it:
+#   cp vault.yml.example vault.yml
+#   ansible-vault encrypt vault.yml
+# vault.yml is git-ignored. Never commit real values.
+vault_rke2_token: "CHANGE_ME_cluster_join_token"
+vault_rancher_bootstrap_password: "CHANGE_ME_rancher_bootstrap_password"

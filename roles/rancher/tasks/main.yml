@@ -1,0 +1,117 @@
+---
+- name: Validate Rancher settings
+  ansible.builtin.assert:
+    that:
+      - rancher_version is defined
+      - rancher_hostname | length > 0
+      - rancher_bootstrap_password is defined
+      - rancher_bootstrap_password | length > 0
+      - "'CHANGE_ME' not in rancher_bootstrap_password"
+    fail_msg: >-
+      Set rancher_version, rancher_hostname and a real
+      rancher_bootstrap_password (from an ansible-vault encrypted vault.yml).
+    quiet: true
+
+- name: Map the CPU architecture to Helm release names
+  ansible.builtin.set_fact:
+    rancher_helm_arch: "{{ {'x86_64': 'amd64', 'aarch64': 'arm64'}.get(ansible_architecture, 'amd64') }}"
+
+- name: Check the installed Helm version
+  ansible.builtin.command: "{{ rancher_helm_install_dir }}/helm version --short"
+  register: rancher_helm_installed
+  changed_when: false
+  failed_when: false
+
+- name: Install Helm {{ helm_version | default('v3.19.4') }}
+  when: (helm_version | default('v3.19.4')) not in (rancher_helm_installed.stdout | default(''))
+  block:
+    - name: Download the Helm archive
+      ansible.builtin.get_url:
+        url: "https://get.helm.sh/helm-{{ helm_version | default('v3.19.4') }}-linux-{{ rancher_helm_arch }}.tar.gz"
+        dest: "/tmp/helm-{{ helm_version | default('v3.19.4') }}-linux-{{ rancher_helm_arch }}.tar.gz"
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Create the Helm extraction directory
+      ansible.builtin.file:
+        path: "/tmp/helm-extract-{{ helm_version | default('v3.19.4') }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Extract Helm
+      ansible.builtin.unarchive:
+        src: "/tmp/helm-{{ helm_version | default('v3.19.4') }}-linux-{{ rancher_helm_arch }}.tar.gz"
+        dest: "/tmp/helm-extract-{{ helm_version | default('v3.19.4') }}"
+        remote_src: true
+        creates: "/tmp/helm-extract-{{ helm_version | default('v3.19.4') }}/linux-{{ rancher_helm_arch }}/helm"
+
+    - name: Install the Helm binary
+      ansible.builtin.copy:
+        src: "/tmp/helm-extract-{{ helm_version | default('v3.19.4') }}/linux-{{ rancher_helm_arch }}/helm"
+        dest: "{{ rancher_helm_install_dir }}/helm"
+        remote_src: true
+        owner: root
+        group: root
+        mode: "0755"
+
+- name: Add the Jetstack chart repository
+  kubernetes.core.helm_repository:
+    name: jetstack
+    repo_url: "{{ rancher_cert_manager_chart_repo }}"
+    binary_path: "{{ rancher_helm_install_dir }}/helm"
+
+- name: Add the Rancher chart repository
+  kubernetes.core.helm_repository:
+    name: rancher-stable
+    repo_url: "{{ rancher_chart_repo }}"
+    binary_path: "{{ rancher_helm_install_dir }}/helm"
+
+- name: Install or upgrade cert-manager {{ cert_manager_version | default('v1.22.0') }}
+  kubernetes.core.helm:
+    name: cert-manager
+    chart_ref: jetstack/cert-manager
+    chart_version: "{{ cert_manager_version | default('v1.22.0') }}"
+    release_namespace: cert-manager
+    create_namespace: true
+    kubeconfig: "{{ rancher_kubeconfig }}"
+    binary_path: "{{ rancher_helm_install_dir }}/helm"
+    wait: true
+    wait_timeout: "{{ rancher_wait_timeout }}"
+    values:
+      crds:
+        enabled: true
+
+- name: Install or upgrade Rancher {{ rancher_version }}
+  kubernetes.core.helm:
+    name: rancher
+    chart_ref: rancher-stable/rancher
+    chart_version: "{{ rancher_version }}"
+    release_namespace: cattle-system
+    create_namespace: true
+    kubeconfig: "{{ rancher_kubeconfig }}"
+    binary_path: "{{ rancher_helm_install_dir }}/helm"
+    wait: true
+    wait_timeout: "{{ rancher_wait_timeout }}"
+    values: >-
+      {{
+        {
+          'hostname': rancher_hostname,
+          'replicas': rancher_replicas,
+          'bootstrapPassword': rancher_bootstrap_password
+        } | combine(rancher_extra_values)
+      }}
+  no_log: true
+
+- name: Wait for the Rancher deployment to become available
+  ansible.builtin.command: >-
+    /var/lib/rancher/rke2/bin/kubectl --kubeconfig {{ rancher_kubeconfig }}
+    -n cattle-system rollout status deployment/rancher --timeout={{ rancher_wait_timeout }}
+  register: rancher_rollout
+  changed_when: false
+
+- name: Show how to reach Rancher
+  ansible.builtin.debug:
+    msg: "Rancher is available at https://{{ rancher_hostname }}/ once DNS points to the cluster."

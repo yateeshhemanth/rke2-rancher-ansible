@@ -1,0 +1,93 @@
+---
+- name: Validate agent prerequisites
+  ansible.builtin.assert:
+    that:
+      - rke2_version is defined
+      - rke2_token is defined
+      - rke2_token | length > 0
+      - "'CHANGE_ME' not in rke2_token"
+      - groups['rke2_servers'] | length > 0
+    fail_msg: >-
+      Set rke2_version, a real rke2_token (ansible-vault) and at least one
+      host in rke2_servers before joining agents.
+    quiet: true
+
+- name: Work out the registration address
+  ansible.builtin.set_fact:
+    rke2_agent_registration_address: >-
+      {{ (rke2_api_vip | default('')) if ((rke2_api_vip | default('')) | length > 0)
+         else (hostvars[groups['rke2_servers'][0]].ansible_host
+               | default(groups['rke2_servers'][0])) }}
+
+- name: Check the installed RKE2 version
+  ansible.builtin.command: /usr/local/bin/rke2 --version
+  register: rke2_agent_installed
+  changed_when: false
+  failed_when: false
+
+- name: Decide whether RKE2 needs to be installed or upgraded
+  ansible.builtin.set_fact:
+    rke2_agent_needs_install: "{{ (rke2_version | default('')) not in (rke2_agent_installed.stdout | default('')) }}"
+
+- name: Stop if the installed version differs and upgrades are not allowed
+  ansible.builtin.assert:
+    that:
+      - (rke2_allow_upgrade | default(false)) | bool
+    fail_msg: >-
+      RKE2 is installed with a different version than {{ rke2_version }}.
+      Run upgrade.yml to change versions.
+  when:
+    - rke2_agent_installed.rc == 0
+    - rke2_agent_needs_install | bool
+
+- name: Create the artifact directory
+  ansible.builtin.file:
+    path: "{{ rke2_artifact_dir | default('/opt/rke2-artifacts') }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Download the RKE2 install script
+  ansible.builtin.get_url:
+    url: "{{ rke2_install_script_url | default('https://get.rke2.io') }}"
+    dest: "{{ rke2_artifact_dir | default('/opt/rke2-artifacts') }}/install.sh"
+    owner: root
+    group: root
+    mode: "0755"
+  when: rke2_agent_needs_install | bool
+
+- name: Install RKE2 agent {{ rke2_version }}
+  ansible.builtin.command: "{{ rke2_artifact_dir | default('/opt/rke2-artifacts') }}/install.sh"
+  environment:
+    INSTALL_RKE2_VERSION: "{{ rke2_version }}"
+    INSTALL_RKE2_TYPE: agent
+    INSTALL_RKE2_CHANNEL: "{{ rke2_channel | default('stable') }}"
+  when: rke2_agent_needs_install | bool
+  changed_when: true
+  notify: Restart rke2-agent
+
+- name: Create the RKE2 configuration directory
+  ansible.builtin.file:
+    path: "{{ rke2_config_dir | default('/etc/rancher/rke2') }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Write the RKE2 agent configuration
+  ansible.builtin.template:
+    src: config.yaml.j2
+    dest: "{{ rke2_config_dir | default('/etc/rancher/rke2') }}/config.yaml"
+    owner: root
+    group: root
+    mode: "0600"
+  no_log: true
+  notify: Restart rke2-agent
+
+- name: Enable and start rke2-agent
+  ansible.builtin.systemd_service:
+    name: rke2-agent
+    enabled: true
+    state: started
+    daemon_reload: true

@@ -1,0 +1,28 @@
+---
+- name: Check whether ufw is installed
+  ansible.builtin.command: ufw status
+  register: common_ufw_state
+  changed_when: false
+  failed_when: false
+
+- name: Open RKE2 ports in ufw
+  when:
+    - common_ufw_state.rc == 0
+    - "'Status: active' in common_ufw_state.stdout"
+  block:
+    - name: Open TCP ports in ufw
+      community.general.ufw:
+        rule: allow
+        port: "{{ item }}"
+        proto: tcp
+      loop: >-
+        {{ common_firewall_tcp_ports
+           + (common_firewall_server_tcp_ports
+              if inventory_hostname in groups['rke2_servers'] else []) }}
+
+    - name: Open UDP ports in ufw
+      community.general.ufw:
+        rule: allow
+        port: "{{ item }}"
+        proto: udp
+      loop: "{{ common_firewall_udp_ports }}"

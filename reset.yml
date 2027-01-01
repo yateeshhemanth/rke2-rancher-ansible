@@ -1,0 +1,41 @@
+---
+# Removes RKE2 (and Rancher running on it) from every node.
+# Guarded: it does nothing unless you pass -e rke2_reset_confirm=true
+- name: Uninstall RKE2 from all cluster nodes
+  hosts: rke2_cluster
+  gather_facts: true
+  vars:
+    rke2_reset_confirm: false
+  tasks:
+    - name: Require explicit confirmation before resetting
+      ansible.builtin.assert:
+        that:
+          - rke2_reset_confirm | bool
+        fail_msg: >-
+          Reset deletes the cluster and its data. Re-run with
+          -e rke2_reset_confirm=true to continue.
+        success_msg: Reset confirmed.
+
+    - name: Check for the RKE2 uninstall script
+      ansible.builtin.stat:
+        path: /usr/local/bin/rke2-uninstall.sh
+      register: rke2_uninstall_script
+
+    - name: Run the RKE2 uninstall script
+      ansible.builtin.command: /usr/local/bin/rke2-uninstall.sh
+      when: rke2_uninstall_script.stat.exists
+      changed_when: true
+
+    - name: Remove kube-vip manifest and leftover configuration
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - /var/lib/rancher/rke2/agent/pod-manifests/kube-vip.yaml
+        - /etc/rancher/rke2
+        - /opt/rke2-artifacts
+
+    - name: Remove the CIS sysctl file
+      ansible.builtin.file:
+        path: /etc/sysctl.d/60-rke2-cis.conf
+        state: absent

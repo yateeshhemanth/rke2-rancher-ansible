@@ -1,0 +1,63 @@
+# Managed by Ansible (role kube_vip).
+# kube-vip in ARP mode with leader election, providing {{ rke2_api_vip }}
+# for the Kubernetes API (6443) and the RKE2 supervisor (9345).
+apiVersion: v1
+kind: Pod
+metadata:
+  name: kube-vip
+  namespace: kube-system
+spec:
+  hostNetwork: true
+  containers:
+    - name: kube-vip
+      image: {{ kube_vip_image }}:{{ kube_vip_version }}
+      imagePullPolicy: IfNotPresent
+      args:
+        - manager
+      env:
+        - name: vip_arp
+          value: "true"
+        - name: address
+          value: "{{ rke2_api_vip }}"
+        - name: port
+          value: "6443"
+{% if kube_vip_interface | length > 0 %}
+        - name: vip_interface
+          value: "{{ kube_vip_interface }}"
+{% endif %}
+        - name: vip_cidr
+          value: "32"
+        - name: cp_enable
+          value: "true"
+        - name: cp_namespace
+          value: kube-system
+        - name: vip_leaderelection
+          value: "true"
+        - name: vip_leaseduration
+          value: "5"
+        - name: vip_renewdeadline
+          value: "3"
+        - name: vip_retryperiod
+          value: "1"
+        - name: vip_servicesinterface
+{% if kube_vip_interface | length > 0 %}
+          value: "{{ kube_vip_interface }}"
+{% else %}
+          value: ""
+{% endif %}
+        - name: prometheus_server
+          value: ":2112"
+      securityContext:
+        capabilities:
+          add:
+            - NET_ADMIN
+            - NET_RAW
+            - SYS_TIME
+      volumeMounts:
+        - name: kubeconfig
+          mountPath: /etc/kubernetes/admin.conf
+  volumes:
+    - name: kubeconfig
+      hostPath:
+        path: /etc/rancher/rke2/rke2.yaml
+        type: FileOrCreate
