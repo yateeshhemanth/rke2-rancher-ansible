@@ -1,0 +1,29 @@
+---
+# Variables for the CI single-server e2e run on ubuntu-latest.
+rke2_version: "v1.35.12+rke2r1"
+rancher_version: "2.15.5"
+cert_manager_version: "v1.22.0"
+helm_version: "v3.19.4"
+kube_vip_version: "v1.3.3"
+
+rke2_channel: stable
+rke2_cni: canal
+rke2_cis_profile: false
+rke2_tls_san: []
+rke2_api_vip: ""
+kube_vip_enabled: false
+kube_vip_interface: ""
+
+common_disable_swap: true
+common_manage_firewall: true
+
+# Rancher is off by default on push runs to keep CI fast; enable via workflow_dispatch.
+rancher_enabled: false
+rancher_hostname: rancher.local
+rancher_replicas: 1
+rancher_chart_repo: "https://releases.rancher.com/server-charts/stable"
+rancher_extra_values: {}
+
+# Throwaway values used only inside the ephemeral CI runner.
+rke2_token: "ci-ephemeral-rke2-token-value"
+rancher_bootstrap_password: "ci-ephemeral-bootstrap-pass"

@@ -1,0 +1,86 @@
+---
+name: e2e
+
+"on":
+  push:
+    branches: [main]
+  schedule:
+    - cron: "0 4 * * 1"
+  workflow_dispatch:
+    inputs:
+      install_rancher:
+        description: "Also install cert-manager and single-replica Rancher (adds ~4 min)"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Ansible and collections
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          ansible-galaxy collection install -r requirements.yml
+
+      - name: Run site.yml against localhost
+        run: |
+          set -euo pipefail
+          extra_args=()
+          if [[ "${{ inputs.install_rancher }}" == "true" ]]; then
+            extra_args+=(-e rancher_enabled=true)
+          fi
+          ansible-playbook -i ci/hosts.yml site.yml "${extra_args[@]}"
+
+      - name: Verify node Ready and core pods running
+        run: |
+          set -euo pipefail
+          KUBECTL="sudo /var/lib/rancher/rke2/bin/kubectl --kubeconfig /etc/rancher/rke2/rke2.yaml"
+          $KUBECTL wait --for=condition=Ready node --all --timeout=180s
+          $KUBECTL get nodes -o wide
+
+          echo "Waiting for core kube-system pods..."
+          for _ in $(seq 1 36); do
+            coredns_ready=$($KUBECTL -n kube-system get deploy rke2-coredns-rke2-coredns \
+              -o jsonpath='{.status.readyReplicas}' 2>/dev/null || echo 0)
+            canal_ready=$($KUBECTL -n kube-system get ds rke2-canal \
+              -o jsonpath='{.status.numberReady}' 2>/dev/null || echo 0)
+            echo "coredns ready: ${coredns_ready:-0}, canal ready: ${canal_ready:-0}"
+            if [[ "${coredns_ready:-0}" -ge 1 && "${canal_ready:-0}" -ge 1 ]]; then
+              break
+            fi
+            sleep 5
+          done
+
+          $KUBECTL get pods -A
+          $KUBECTL -n kube-system wait --for=condition=Available deploy/rke2-coredns-rke2-coredns --timeout=120s
+
+      - name: Idempotence check (second site.yml run must report changed=0)
+        run: |
+          set -euo pipefail
+          extra_args=()
+          if [[ "${{ inputs.install_rancher }}" == "true" ]]; then
+            extra_args+=(-e rancher_enabled=true)
+          fi
+          ansible-playbook -i ci/hosts.yml site.yml "${extra_args[@]}" | tee /tmp/idempotence.log
+          grep -E 'changed=0.*unreachable=0.*failed=0' /tmp/idempotence.log
+
+      - name: Dump RKE2 service and pod state on failure
+        if: failure()
+        run: |
+          sudo systemctl status rke2-server --no-pager || true
+          sudo journalctl -u rke2-server --no-pager -n 100 || true
+          sudo /var/lib/rancher/rke2/bin/kubectl --kubeconfig /etc/rancher/rke2/rke2.yaml get nodes,pods -A || true
