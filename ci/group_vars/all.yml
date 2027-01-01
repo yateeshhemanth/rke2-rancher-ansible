@@ -27,3 +27,14 @@ rancher_extra_values: {}
 # Throwaway values used only inside the ephemeral CI runner.
 rke2_token: "ci-ephemeral-rke2-token-value"
 rancher_bootstrap_password: "ci-ephemeral-bootstrap-pass"
+
+# Registry mirror for a registry the cluster never pulls from, so the
+# registries.yaml template is exercised without changing where images come from.
+rke2_registry_mirrors:
+  registry.example.com:
+    endpoint:
+      - "https://mirror.example.com"
+
+# Node label to check that node-label is written into config.yaml.
+node_labels:
+  - node.longhorn.io/create-default-disk=true

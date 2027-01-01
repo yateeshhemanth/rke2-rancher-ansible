@@ -13,6 +13,11 @@ name: e2e
         required: false
         default: false
         type: boolean
+      install_longhorn:
+        description: "Also install Longhorn and check its pods and StorageClass"
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -68,6 +73,41 @@ jobs:
           $KUBECTL get pods -A
           $KUBECTL -n kube-system wait --for=condition=Available deploy/rke2-coredns-rke2-coredns --timeout=120s
 
+      - name: Take a manual etcd snapshot and list it
+        run: |
+          set -euo pipefail
+          sudo rke2 etcd-snapshot save --name e2e-manual 2>&1 | tee /tmp/snapshot-save.log
+          sudo rke2 etcd-snapshot ls | tee /tmp/snapshot-list.log
+          grep -q 'e2e-manual' /tmp/snapshot-list.log
+          snap=$(sudo ls /var/lib/rancher/rke2/server/db/snapshots/ | grep '^e2e-manual' | head -n 1)
+          test -n "$snap"
+          sudo test -s "/var/lib/rancher/rke2/server/db/snapshots/$snap"
+          echo "snapshot file: $snap"
+
+      - name: Check the rendered registries.yaml and server config
+        run: |
+          set -euo pipefail
+          sudo cat /etc/rancher/rke2/registries.yaml
+          sudo grep -q 'https://mirror.example.com' /etc/rancher/rke2/registries.yaml
+          sudo grep -q 'registry.example.com' /etc/rancher/rke2/registries.yaml
+          mode=$(sudo stat -c '%a' /etc/rancher/rke2/registries.yaml)
+          test "$mode" = "600"
+          sudo grep -E '^etcd-snapshot-(schedule-cron|retention):' /etc/rancher/rke2/config.yaml
+          sudo grep -q 'node.longhorn.io/create-default-disk=true' /etc/rancher/rke2/config.yaml
+
+      - name: Check restore refuses to run without confirmation
+        run: |
+          set -euo pipefail
+          if ansible-playbook -i ci/hosts.yml backup-restore.yml \
+            -e rke2_backup_action=restore -e rke2_restore_snapshot=does-not-matter; then
+            echo "restore ran without rke2_restore_confirm=true"
+            exit 1
+          fi
+          sudo systemctl is-active rke2-server
+
+      - name: List snapshots through backup-restore.yml
+        run: ansible-playbook -i ci/hosts.yml backup-restore.yml -e rke2_backup_action=list
+
       - name: Idempotence check (second site.yml run must report changed=0)
         run: |
           set -euo pipefail
@@ -77,6 +117,18 @@ jobs:
           fi
           ansible-playbook -i ci/hosts.yml site.yml "${extra_args[@]}" | tee /tmp/idempotence.log
           grep -E 'changed=0.*unreachable=0.*failed=0' /tmp/idempotence.log
+
+      - name: Install Longhorn (manual runs with install_longhorn=true)
+        if: inputs.install_longhorn
+        run: |
+          set -euo pipefail
+          ansible-playbook -i ci/hosts.yml site.yml -e longhorn_enabled=true
+          KUBECTL="sudo /var/lib/rancher/rke2/bin/kubectl --kubeconfig /etc/rancher/rke2/rke2.yaml"
+          $KUBECTL -n longhorn-system wait --for=condition=Ready pod --all --timeout=600s
+          $KUBECTL -n longhorn-system get pods
+          $KUBECTL get storageclass
+          $KUBECTL get storageclass longhorn
+          systemctl is-active iscsid
 
       - name: Dump RKE2 service and pod state on failure
         if: failure()
