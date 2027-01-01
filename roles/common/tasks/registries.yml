@@ -1,0 +1,40 @@
+---
+- name: Create the RKE2 configuration directory
+  ansible.builtin.file:
+    path: "{{ rke2_config_dir | default('/etc/rancher/rke2') }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Write the private registry configuration
+  ansible.builtin.template:
+    src: registries.yaml.j2
+    dest: "{{ rke2_config_dir | default('/etc/rancher/rke2') }}/registries.yaml"
+    owner: root
+    group: root
+    mode: "0600"
+  no_log: true
+  register: common_registries_file
+  when: common_registries_configured
+
+- name: Remove the private registry configuration when no mirrors or configs are set
+  ansible.builtin.file:
+    path: "{{ rke2_config_dir | default('/etc/rancher/rke2') }}/registries.yaml"
+    state: absent
+  register: common_registries_removed
+  when: not common_registries_configured
+
+- name: Check whether RKE2 is already running
+  ansible.builtin.systemd_service_facts:
+  when: common_registries_file.changed or common_registries_removed.changed
+
+- name: Restart RKE2 so it reloads registries.yaml
+  ansible.builtin.systemd_service:
+    name: "{{ common_rke2_unit }}"
+    state: restarted
+  vars:
+    common_rke2_unit: "{{ 'rke2-server' if inventory_hostname in groups['rke2_servers'] else 'rke2-agent' }}"
+  when:
+    - common_registries_file.changed or common_registries_removed.changed
+    - (ansible_facts.services[common_rke2_unit].state | default('')) == 'running'

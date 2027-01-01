@@ -1,0 +1,9 @@
+# Managed by Ansible (role common). Manual edits will be overwritten.
+{% set registries = {} %}
+{% if rke2_registry_mirrors | default({}) | length > 0 %}
+{% set _ = registries.update({'mirrors': rke2_registry_mirrors}) %}
+{% endif %}
+{% if rke2_registry_configs | default({}) | length > 0 %}
+{% set _ = registries.update({'configs': rke2_registry_configs}) %}
+{% endif %}
+{{ registries | to_nice_yaml(indent=2) }}

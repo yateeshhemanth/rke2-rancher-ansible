@@ -54,3 +54,10 @@
   when:
     - common_manage_firewall | bool
     - ansible_os_family == "Debian"
+
+- name: Configure private registry mirrors
+  ansible.builtin.include_tasks: registries.yml
+  vars:
+    common_registries_configured: >-
+      {{ (rke2_registry_mirrors | default({}) | length > 0)
+         or (rke2_registry_configs | default({}) | length > 0) }}

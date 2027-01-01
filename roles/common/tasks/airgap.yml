@@ -1,0 +1,89 @@
+---
+# Air-gapped install: the artifacts are already on the node, or copied from
+# the controller. Nothing is downloaded. See docs/airgap.md.
+- name: Work out the RKE2 release architecture name
+  ansible.builtin.set_fact:
+    common_rke2_arch: >-
+      {{ {"x86_64": "amd64", "aarch64": "arm64", "s390x": "s390x"}
+         .get(ansible_architecture, ansible_architecture) }}
+
+- name: Create the air-gap artifact directory
+  ansible.builtin.file:
+    path: "{{ rke2_airgap_artifact_path | default('/opt/rke2-artifacts') }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Copy air-gap artifacts from the controller
+  ansible.builtin.copy:
+    src: "{{ rke2_airgap_artifacts_src | regex_replace('/?$', '/') }}"
+    dest: "{{ rke2_airgap_artifact_path | default('/opt/rke2-artifacts') }}/"
+    owner: root
+    group: root
+    mode: "0644"
+  when: (rke2_airgap_artifacts_src | default('')) | length > 0
+
+- name: Check the air-gap artifacts are present
+  ansible.builtin.stat:
+    path: "{{ rke2_airgap_artifact_path | default('/opt/rke2-artifacts') }}/{{ item }}"
+  loop:
+    - install.sh
+    - "rke2.linux-{{ common_rke2_arch }}.tar.gz"
+    - "sha256sum-{{ common_rke2_arch }}.txt"
+  register: common_airgap_artifacts
+
+- name: Stop if an air-gap artifact is missing
+  ansible.builtin.assert:
+    that:
+      - item.stat.exists
+    fail_msg: >-
+      {{ item.item }} is missing from
+      {{ rke2_airgap_artifact_path | default('/opt/rke2-artifacts') }}.
+      Copy the RKE2 release artifacts there, or set rke2_airgap_artifacts_src
+      to a directory on the controller that contains them.
+  loop: "{{ common_airgap_artifacts.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+
+- name: Make the install script executable
+  ansible.builtin.file:
+    path: "{{ rke2_airgap_artifact_path | default('/opt/rke2-artifacts') }}/install.sh"
+    mode: "0755"
+
+- name: Create the RKE2 images directory
+  ansible.builtin.file:
+    path: /var/lib/rancher/rke2/agent/images
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Find image archives in the artifact directory
+  ansible.builtin.find:
+    paths: "{{ rke2_airgap_artifact_path | default('/opt/rke2-artifacts') }}"
+    patterns: "rke2-images*.tar*"
+  register: common_airgap_images
+
+- name: Stop if there is no image archive and no private registry mirror
+  ansible.builtin.assert:
+    that:
+      - (common_airgap_images.files | length > 0)
+        or (rke2_registry_mirrors | default({}) | length > 0)
+    fail_msg: >-
+      No rke2-images archive in
+      {{ rke2_airgap_artifact_path | default('/opt/rke2-artifacts') }}
+      and no rke2_registry_mirrors set. An air-gapped node needs one of them
+      to get the RKE2 images.
+
+- name: Put the image archives where RKE2 imports them from
+  ansible.builtin.copy:
+    src: "{{ item.path }}"
+    dest: "/var/lib/rancher/rke2/agent/images/{{ item.path | basename }}"
+    remote_src: true
+    owner: root
+    group: root
+    mode: "0644"
+  loop: "{{ common_airgap_images.files }}"
+  loop_control:
+    label: "{{ item.path | basename }}"
