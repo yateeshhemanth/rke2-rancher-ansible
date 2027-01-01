@@ -25,7 +25,7 @@ permissions:
 jobs:
   e2e:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - name: Check out the repository
         uses: actions/checkout@v4
@@ -117,6 +117,21 @@ jobs:
           fi
           ansible-playbook -i ci/hosts.yml site.yml "${extra_args[@]}" | tee /tmp/idempotence.log
           grep -E 'changed=0.*unreachable=0.*failed=0' /tmp/idempotence.log
+
+      - name: Verify cert-manager and Rancher (manual runs with install_rancher=true)
+        if: inputs.install_rancher
+        run: |
+          set -euo pipefail
+          KUBECTL="sudo /var/lib/rancher/rke2/bin/kubectl --kubeconfig /etc/rancher/rke2/rke2.yaml"
+          for deployment in cert-manager cert-manager-cainjector cert-manager-webhook; do
+            $KUBECTL -n cert-manager rollout status "deployment/$deployment" --timeout=300s
+          done
+          $KUBECTL -n cattle-system rollout status deployment/rancher --timeout=300s
+          $KUBECTL -n cert-manager wait --for=condition=Ready pod --all --timeout=300s
+          $KUBECTL -n cattle-system wait --for=condition=Ready pod --all --timeout=300s
+          $KUBECTL -n cert-manager get pods
+          $KUBECTL -n cattle-system get pods
+          sudo /usr/local/bin/helm --kubeconfig /etc/rancher/rke2/rke2.yaml list -A
 
       - name: Install Longhorn (manual runs with install_longhorn=true)
         if: inputs.install_longhorn

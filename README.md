@@ -149,7 +149,7 @@ The [`e2e`](https://github.com/yateeshhemanth/rke2-rancher-ansible/actions/workf
 - checks that `backup-restore.yml` refuses a restore without `rke2_restore_confirm=true`, and lists snapshots with `-e rke2_backup_action=list`
 - runs `site.yml` a second time and checks that Ansible reports `changed=0` and `failed=0` (idempotence)
 
-Rancher is skipped by default on push runs (`rancher_enabled: false` in `ci/group_vars/all.yml`) to keep CI fast; you can include cert-manager and a single-replica Rancher install by triggering the workflow manually with `install_rancher=true`, and Longhorn with `install_longhorn=true`.
+Rancher is skipped by default on push runs (`rancher_enabled: false` in `ci/group_vars/all.yml`) to keep CI fast; you can include cert-manager and a single-replica Rancher install by triggering the workflow manually with `install_rancher=true`, and Longhorn with `install_longhorn=true`. When Rancher is included, the workflow also checks that the cert-manager and Rancher pods are Ready and that the Rancher deployment has rolled out.
 
 What it does not cover: multi-server HA joins, worker agent joins, `kube-vip`, the CIS hardening profile, `upgrade.yml`, `reset.yml`, an actual etcd restore, S3 uploads, the air-gapped install, or RHEL/Rocky/SUSE hosts.
 
