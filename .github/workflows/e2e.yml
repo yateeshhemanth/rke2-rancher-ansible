@@ -151,3 +151,13 @@ jobs:
           sudo systemctl status rke2-server --no-pager || true
           sudo journalctl -u rke2-server --no-pager -n 100 || true
           sudo /var/lib/rancher/rke2/bin/kubectl --kubeconfig /etc/rancher/rke2/rke2.yaml get nodes,pods -A || true
+          sudo /var/lib/rancher/rke2/bin/kubectl --kubeconfig /etc/rancher/rke2/rke2.yaml \
+            -n kube-system logs ds/rke2-ingress-nginx-controller --tail=80 || true
+          sudo /var/lib/rancher/rke2/bin/kubectl --kubeconfig /etc/rancher/rke2/rke2.yaml \
+            -n kube-system describe daemonset,pods -l app.kubernetes.io/name=rke2-ingress-nginx || true
+          sudo /var/lib/rancher/rke2/bin/kubectl --kubeconfig /etc/rancher/rke2/rke2.yaml \
+            -n kube-system get events --sort-by=.lastTimestamp | tail -n 60 || true
+          sudo /var/lib/rancher/rke2/bin/kubectl --kubeconfig /etc/rancher/rke2/rke2.yaml \
+            -n cattle-system get events --sort-by=.lastTimestamp | tail -n 40 || true
+          sudo ss -lntp || true
+          sudo dmesg | grep -i apparmor | tail -n 20 || true
