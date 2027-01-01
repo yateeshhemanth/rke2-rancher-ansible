@@ -69,6 +69,21 @@
     repo_url: "{{ rancher_chart_repo }}"
     binary_path: "{{ rancher_helm_install_dir }}/helm"
 
+# With a local connection, kubernetes.core.helm reads a kubeconfig path on the
+# controller as the unprivileged user. Read it here with become and pass the
+# contents instead. The file itself stays root-only.
+- name: Read the RKE2 kubeconfig
+  ansible.builtin.slurp:
+    src: "{{ rancher_kubeconfig }}"
+  become: true
+  register: rancher_kubeconfig_raw
+  no_log: true
+
+- name: Parse the RKE2 kubeconfig
+  ansible.builtin.set_fact:
+    rancher_kubeconfig_data: "{{ rancher_kubeconfig_raw.content | b64decode | from_yaml }}"
+  no_log: true
+
 - name: Install or upgrade cert-manager {{ cert_manager_version | default('v1.22.0') }}
   kubernetes.core.helm:
     name: cert-manager
@@ -76,7 +91,7 @@
     chart_version: "{{ cert_manager_version | default('v1.22.0') }}"
     release_namespace: cert-manager
     create_namespace: true
-    kubeconfig: "{{ rancher_kubeconfig }}"
+    kubeconfig: "{{ rancher_kubeconfig_data }}"
     binary_path: "{{ rancher_helm_install_dir }}/helm"
     wait: true
     wait_timeout: "{{ rancher_wait_timeout }}"
@@ -91,7 +106,7 @@
     chart_version: "{{ rancher_version }}"
     release_namespace: cattle-system
     create_namespace: true
-    kubeconfig: "{{ rancher_kubeconfig }}"
+    kubeconfig: "{{ rancher_kubeconfig_data }}"
     binary_path: "{{ rancher_helm_install_dir }}/helm"
     wait: true
     wait_timeout: "{{ rancher_wait_timeout }}"
