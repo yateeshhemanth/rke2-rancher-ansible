@@ -1,7 +1,7 @@
 ---
 # Variables for the CI single-server e2e run on ubuntu-latest.
 rke2_version: "v1.35.12+rke2r1"
-rancher_version: "2.15.5"
+rancher_version: "2.16.0"
 cert_manager_version: "v1.22.0"
 helm_version: "v3.19.4"
 kube_vip_version: "v1.3.3"

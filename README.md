@@ -66,7 +66,7 @@ Rancher is then at `https://<rancher_hostname>/` with the bootstrap password fro
 | Variable | Default | |
 | --- | --- | --- |
 | `rke2_version` | `v1.35.12+rke2r1` | |
-| `rancher_version` | `2.15.5` | check the [support matrix](https://www.suse.com/suse-rancher/support-matrix/all-supported-versions/) against the RKE2 version |
+| `rancher_version` | `2.16.0` | check the [support matrix](https://www.suse.com/suse-rancher/support-matrix/all-supported-versions/) against the RKE2 version |
 | `cert_manager_version` | `v1.22.0` | |
 | `rke2_cni` | `canal` | |
 | `rke2_cis_profile` | `false` | see below |
