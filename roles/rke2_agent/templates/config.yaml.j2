@@ -1,3 +1,15 @@
 # Managed by Ansible (role rke2_agent). Manual edits will be overwritten.
 server: "https://{{ rke2_agent_registration_address }}:9345"
 token: "{{ rke2_token }}"
+{% for label in node_labels | default([]) %}
+{% if loop.first %}
+node-label:
+{% endif %}
+  - "{{ label }}"
+{% endfor %}
+{% for taint in node_taints | default([]) %}
+{% if loop.first %}
+node-taint:
+{% endif %}
+  - "{{ taint }}"
+{% endfor %}

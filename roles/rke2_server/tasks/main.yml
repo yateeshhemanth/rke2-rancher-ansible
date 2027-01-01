@@ -11,6 +11,22 @@
       vault.yml) before deploying.
     quiet: true
 
+- name: Check the etcd S3 snapshot settings
+  ansible.builtin.assert:
+    that:
+      - (rke2_etcd_s3_bucket | default('')) | length > 0
+      - "'CHANGE_ME' not in (rke2_etcd_s3_access_key | default(''))"
+      - "'CHANGE_ME' not in (rke2_etcd_s3_secret_key | default(''))"
+      - ((rke2_etcd_s3_access_key | default('')) | length > 0)
+        == ((rke2_etcd_s3_secret_key | default('')) | length > 0)
+    fail_msg: >-
+      rke2_etcd_s3 is true, so set rke2_etcd_s3_bucket and replace the
+      CHANGE_ME S3 keys in vault.yml (or leave both keys empty to use the
+      node's IAM role or instance credentials).
+    quiet: true
+  no_log: true
+  when: (rke2_etcd_s3 | default(false)) | bool
+
 - name: Work out the registration address
   ansible.builtin.set_fact:
     rke2_server_registration_address: >-
@@ -51,6 +67,14 @@
     group: root
     mode: "0755"
 
+- name: Stage the air-gap artifacts
+  ansible.builtin.include_role:
+    name: common
+    tasks_from: airgap.yml
+  when:
+    - rke2_server_needs_install | bool
+    - (rke2_airgap_enabled | default(false)) | bool
+
 - name: Download the RKE2 install script
   ansible.builtin.get_url:
     url: "{{ rke2_install_script_url | default('https://get.rke2.io') }}"
@@ -58,14 +82,22 @@
     owner: root
     group: root
     mode: "0755"
-  when: rke2_server_needs_install | bool
+  when:
+    - rke2_server_needs_install | bool
+    - not (rke2_airgap_enabled | default(false)) | bool
 
 - name: Install RKE2 server {{ rke2_version }}
-  ansible.builtin.command: "{{ rke2_artifact_dir | default('/opt/rke2-artifacts') }}/install.sh"
+  ansible.builtin.command: >-
+    {{ (rke2_airgap_artifact_path | default('/opt/rke2-artifacts'))
+        if (rke2_airgap_enabled | default(false) | bool)
+        else (rke2_artifact_dir | default('/opt/rke2-artifacts')) }}/install.sh
   environment:
     INSTALL_RKE2_VERSION: "{{ rke2_version }}"
     INSTALL_RKE2_TYPE: server
     INSTALL_RKE2_CHANNEL: "{{ rke2_channel | default('stable') }}"
+    INSTALL_RKE2_ARTIFACT_PATH: >-
+      {{ (rke2_airgap_artifact_path | default('/opt/rke2-artifacts'))
+          if (rke2_airgap_enabled | default(false) | bool) else '' }}
   when: rke2_server_needs_install | bool
   changed_when: true
   notify: Restart rke2-server

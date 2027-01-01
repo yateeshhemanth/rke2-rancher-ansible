@@ -37,3 +37,55 @@ rancher_extra_values: {}
 # Secrets are read from vault.yml (ansible-vault encrypted). See vault.yml.example.
 rke2_token: "{{ vault_rke2_token }}"
 rancher_bootstrap_password: "{{ vault_rancher_bootstrap_password }}"
+
+# Extra names or addresses for the API server certificate, for example a DNS
+# name in front of the load balancer. The registration address and every
+# server's address and name are always added.
+# rke2_tls_san:
+#   - rke2-api.example.com
+
+# Node labels and taints, written into each node's config.yaml. Set them per
+# host in hosts.yml if nodes differ. They are applied when the node registers;
+# changing them later on a node that already joined doesn't relabel it.
+node_labels: []
+#  - node.longhorn.io/create-default-disk=true
+node_taints: []
+#  - dedicated=gpu:NoSchedule
+
+# etcd snapshots (servers only). These are the RKE2 defaults: every 12 hours,
+# keep 5 per server under /var/lib/rancher/rke2/server/db/snapshots.
+rke2_etcd_snapshot_schedule_cron: "0 */12 * * *"
+rke2_etcd_snapshot_retention: 5
+rke2_etcd_snapshot_compress: false
+# rke2_etcd_snapshot_dir: /var/lib/rancher/rke2/server/db/snapshots
+
+# Optional upload of snapshots to S3 or an S3-compatible store.
+# See docs/etcd-backup-restore.md.
+rke2_etcd_s3: false
+rke2_etcd_s3_bucket: ""
+# Leave the endpoint empty for AWS S3. For MinIO or another S3-compatible
+# store, set it to host:port without https://.
+rke2_etcd_s3_endpoint: ""
+rke2_etcd_s3_region: ""
+rke2_etcd_s3_folder: ""
+# Leave both keys empty to use an IAM role / instance credentials.
+rke2_etcd_s3_access_key: "{{ vault_rke2_etcd_s3_access_key | default('') }}"
+rke2_etcd_s3_secret_key: "{{ vault_rke2_etcd_s3_secret_key | default('') }}"
+
+# Private registry mirrors and registry auth/TLS for
+# /etc/rancher/rke2/registries.yaml. See docs/airgap.md.
+rke2_registry_mirrors: {}
+rke2_registry_configs: {}
+
+# Air-gapped install from local artifacts with INSTALL_RKE2_ARTIFACT_PATH.
+# See docs/airgap.md.
+rke2_airgap_enabled: false
+rke2_airgap_artifact_path: /opt/rke2-artifacts
+# Optional: directory on the Ansible controller holding the artifacts, copied
+# to rke2_airgap_artifact_path on each node.
+rke2_airgap_artifacts_src: ""
+
+# Longhorn storage, installed with Helm after the cluster is up.
+# See docs/longhorn.md.
+longhorn_enabled: false
+longhorn_version: "1.13.1"

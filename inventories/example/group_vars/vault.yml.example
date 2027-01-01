@@ -5,3 +5,6 @@
 # vault.yml is git-ignored. Never commit real values.
 vault_rke2_token: "CHANGE_ME_cluster_join_token"
 vault_rancher_bootstrap_password: "CHANGE_ME_rancher_bootstrap_password"
+# Only needed when rke2_etcd_s3 is true and the nodes have no IAM role.
+vault_rke2_etcd_s3_access_key: "CHANGE_ME_s3_access_key"
+vault_rke2_etcd_s3_secret_key: "CHANGE_ME_s3_secret_key"

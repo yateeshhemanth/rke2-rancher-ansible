@@ -48,6 +48,14 @@
     group: root
     mode: "0755"
 
+- name: Stage the air-gap artifacts
+  ansible.builtin.include_role:
+    name: common
+    tasks_from: airgap.yml
+  when:
+    - rke2_agent_needs_install | bool
+    - (rke2_airgap_enabled | default(false)) | bool
+
 - name: Download the RKE2 install script
   ansible.builtin.get_url:
     url: "{{ rke2_install_script_url | default('https://get.rke2.io') }}"
@@ -55,14 +63,22 @@
     owner: root
     group: root
     mode: "0755"
-  when: rke2_agent_needs_install | bool
+  when:
+    - rke2_agent_needs_install | bool
+    - not (rke2_airgap_enabled | default(false)) | bool
 
 - name: Install RKE2 agent {{ rke2_version }}
-  ansible.builtin.command: "{{ rke2_artifact_dir | default('/opt/rke2-artifacts') }}/install.sh"
+  ansible.builtin.command: >-
+    {{ (rke2_airgap_artifact_path | default('/opt/rke2-artifacts'))
+        if (rke2_airgap_enabled | default(false) | bool)
+        else (rke2_artifact_dir | default('/opt/rke2-artifacts')) }}/install.sh
   environment:
     INSTALL_RKE2_VERSION: "{{ rke2_version }}"
     INSTALL_RKE2_TYPE: agent
     INSTALL_RKE2_CHANNEL: "{{ rke2_channel | default('stable') }}"
+    INSTALL_RKE2_ARTIFACT_PATH: >-
+      {{ (rke2_airgap_artifact_path | default('/opt/rke2-artifacts'))
+          if (rke2_airgap_enabled | default(false) | bool) else '' }}
   when: rke2_agent_needs_install | bool
   changed_when: true
   notify: Restart rke2-agent
